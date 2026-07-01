@@ -1,0 +1,1242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>OmniVerse — Living City Simulation</title>
+<style>
+  :root { --hud-bg: rgba(24,26,32,.88); --accent:#4fb53f; }
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { width:100%; height:100%; overflow:hidden; background:#0e0f13;
+    font-family:"Courier New",ui-monospace,Menlo,Consolas,monospace; touch-action:none;
+    -webkit-user-select:none; user-select:none; }
+  #game { position:fixed; inset:0; width:100%; height:100%; display:block;
+    image-rendering:pixelated; image-rendering:crisp-edges; }
+  /* ---------- HUD ---------- */
+  #hud { position:fixed; top:0; left:0; right:0; display:none; justify-content:center;
+    pointer-events:none; z-index:5; padding:calc(4px + env(safe-area-inset-top)) 6px 0; }
+  #stats { display:flex; flex-wrap:wrap; gap:4px 10px; justify-content:center; align-items:center;
+    background:var(--hud-bg); border:1px solid #3a3f4a; border-radius:8px; padding:5px 12px;
+    color:#e8e8e8; font-size:13px; font-weight:bold; pointer-events:auto; max-width:96vw; }
+  #stats span { white-space:nowrap; }
+  #stats b { color:#fff; }
+  .good { color:#7ed86c !important; } .warn { color:#e8c840 !important; } .bad { color:#e86868 !important; }
+  #toolbar { position:fixed; bottom:0; left:0; right:0; display:none; justify-content:center;
+    z-index:5; padding:0 6px calc(6px + env(safe-area-inset-bottom)); pointer-events:none; }
+  #toolbar .bar { display:flex; gap:5px; background:var(--hud-bg); border:1px solid #3a3f4a;
+    border-radius:10px; padding:6px; pointer-events:auto; max-width:96vw; overflow-x:auto; }
+  .tbtn { min-width:58px; padding:6px 6px; background:#262a33; color:#dcdcdc; border:1px solid #454b58;
+    border-radius:7px; font-family:inherit; font-size:11px; font-weight:bold; cursor:pointer;
+    text-align:center; line-height:1.25; flex-shrink:0; }
+  .tbtn small { display:block; font-size:9px; color:#9aa3b2; font-weight:normal; }
+  .tbtn.sel { background:var(--accent); color:#08210a; border-color:#7ed86c; }
+  .tbtn.sel small { color:#0d3810; }
+  .tbtn:disabled { opacity:.38; cursor:not-allowed; }
+  #msg { position:fixed; left:50%; bottom:88px; transform:translateX(-50%); background:var(--hud-bg);
+    color:#ffdf80; border:1px solid #3a3f4a; padding:6px 14px; border-radius:8px; font-size:13px;
+    font-weight:bold; z-index:6; display:none; pointer-events:none; max-width:90vw; text-align:center; }
+  #inspect { position:fixed; background:var(--hud-bg); color:#d8e4ff; border:1px solid #4a5a7a;
+    border-radius:8px; padding:6px 10px; font-size:11px; z-index:6; display:none; pointer-events:none;
+    line-height:1.5; }
+  /* ---------- MENU ---------- */
+  #menu { position:fixed; inset:0; z-index:10; display:flex; flex-direction:column; align-items:center;
+    justify-content:center; background:rgba(10,12,18,.55); backdrop-filter:blur(2px); }
+  #menu h1 { color:#fff; font-size:clamp(34px,8vw,64px); letter-spacing:4px;
+    text-shadow:0 3px 0 #1c5c14, 0 6px 14px rgba(0,0,0,.7); margin-bottom:6px; }
+  #menu h1 .v { color:#7ed86c; }
+  #menu p.tag { color:#c8d0dc; font-size:clamp(11px,2.6vw,14px); margin-bottom:34px; letter-spacing:1px;
+    text-shadow:0 1px 3px #000; }
+  .mbtn { width:min(320px,78vw); margin:7px 0; padding:14px 0; font-family:inherit; font-size:17px;
+    font-weight:bold; letter-spacing:3px; color:#eef2e8; background:rgba(30,36,30,.92);
+    border:2px solid var(--accent); border-radius:10px; cursor:pointer; transition:transform .06s; }
+  .mbtn:hover { background:var(--accent); color:#08210a; transform:scale(1.03); }
+  #settingsPanel { display:none; flex-direction:column; gap:12px; background:rgba(18,22,28,.96);
+    border:2px solid #3a3f4a; border-radius:12px; padding:20px 24px; color:#dcdcdc;
+    width:min(360px,88vw); font-size:13px; }
+  #settingsPanel h2 { color:#7ed86c; letter-spacing:2px; font-size:16px; margin-bottom:2px; }
+  .srow { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+  .srow select, .srow input[type=checkbox] { font-family:inherit; font-size:13px; padding:3px 6px;
+    background:#262a33; color:#eee; border:1px solid #454b58; border-radius:5px; }
+  #fps { position:fixed; top:2px; right:4px; color:#7ed86c; font-size:11px; z-index:7; display:none;
+    text-shadow:0 1px 2px #000; pointer-events:none; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="hud"><div id="stats"></div></div>
+<div id="toolbar"><div class="bar" id="toolbarBar"></div></div>
+<div id="msg"></div>
+<div id="inspect"></div>
+<div id="fps"></div>
+
+<div id="menu">
+  <h1>OMNI<span class="v">VERSE</span></h1>
+  <p class="tag">A LIVING CITY SIMULATION &nbsp;·&nbsp; OMNI ARCHITECTURE R0–R9</p>
+  <div id="menuButtons">
+    <button class="mbtn" id="btnNew">NEW GAME</button>
+    <button class="mbtn" id="btnResume" style="display:none">RESUME</button>
+    <button class="mbtn" id="btnSettings">SETTINGS</button>
+    <button class="mbtn" id="btnQuit">QUIT</button>
+  </div>
+  <div id="settingsPanel">
+    <h2>SETTINGS</h2>
+    <div class="srow"><span>City size</span>
+      <select id="setSize"><option value="72">Small</option><option value="96" selected>Medium</option><option value="128">Large</option></select></div>
+    <div class="srow"><span>Citizens</span>
+      <select id="setAgents"><option value="120">120</option><option value="250" selected>250</option><option value="400">400</option></select></div>
+    <div class="srow"><span>Day length</span>
+      <select id="setDay"><option value="90">Short</option><option value="180" selected>Normal</option><option value="360">Long</option></select></div>
+    <div class="srow"><span>Show agent paths</span><input type="checkbox" id="setPaths"></div>
+    <div class="srow"><span>Show FPS</span><input type="checkbox" id="setFps"></div>
+    <button class="mbtn" id="btnBack" style="width:100%">BACK</button>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* ================================================================
+   OmniVerse — living-city simulation (single file, Canvas 2D)
+   Agents follow the Omni Architecture behaviour rules R0–R9:
+     R0 EXIST    – every agent ticks needs (energy/social/joy) each frame
+     R1 REST     – 22:00–06:00 return home and sleep indoors
+     R2 WORK     – 08:00–16:00 employed agents commute to and stay at work
+     R3 NOURISH  – when the city grain stock is empty, go home to conserve
+     R4 SOCIAL   – gather with others on plazas when social need is high
+     R5 RECREATE – visit parks / tree groves when joy need is high
+     R6 WANDER   – otherwise stroll the sidewalks between blocks
+     R7 ROADCRAFT– roads carry a high path cost: agents keep to sidewalks
+                   and cross streets in short perpendicular hops
+     R8 SEEK-JOY – low city happiness biases leisure choice toward parks
+     R9 SHELTER  – when pollution is severe, agents head indoors
+   ================================================================ */
+
+/* ---------------- config & settings ---------------- */
+const T = 16;                       // world pixels per tile
+const CHUNK = 32;                   // tiles per render chunk
+const SETTINGS_KEY = "omniverse.settings";
+const settings = Object.assign(
+  { size:96, agents:250, dayLen:180, showPaths:false, showFps:false },
+  JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}"));
+
+/* tile ids */
+const GRASS=0, ROAD=1, PLAZA=2, TREE=3, BLDG=4, SIDEWALK=5, PARKF=6;
+
+/* palette pulled from the repo sprites / reference art */
+const PAL = {
+  ground:"#e9e9e9", block:"#ffffff", sidewalk:"#f6f6f6", plaza:"#dedede",
+  road:"#484848", dash:"#ffffff", parkf:"#e3ecdb",
+  outline:"#3c3c3c", night:"rgba(12,16,44,VAL)"
+};
+
+/* ---------------- DOM ---------------- */
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const $ = id => document.getElementById(id);
+let DPR = 1;
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width  = Math.round(innerWidth  * DPR);
+  canvas.height = Math.round(innerHeight * DPR);
+}
+addEventListener("resize", resize); resize();
+
+/* ---------------- asset loading (with procedural fallback) ---------------- */
+const ASSET_NAMES = [
+  "HouseDayLightOFF","HouseDayLightON","HouseNightLightOFF","HouseNightLightON",
+  "ApartmentDayLightOFF","ApartmentDayLightON","ApartmentNightLightOFF","ApartmentNightLightON",
+  "JobDayLightOFF","JobDayLightON","JobNightLightOFF","JobNightLightON",
+  "AsphaltLinear","AsphaltParralel"
+];
+const IMG = {};
+function loadAssets() {
+  return Promise.all(ASSET_NAMES.map(n => new Promise(res => {
+    const im = new Image();
+    im.onload  = () => { IMG[n] = im; res(); };
+    im.onerror = () => { IMG[n] = null; res(); };   // fallback sprites cover this
+    im.src = "assets/" + n + ".png";
+  })));
+}
+
+/* ---------------- procedural pixel sprites ---------------- */
+function bmp(rows, colors) {
+  const h = rows.length, w = rows[0].length;
+  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  const g = c.getContext("2d");
+  for (let y=0;y<h;y++) for (let x=0;x<w;x++) {
+    const ch = rows[y][x];
+    if (ch === ".") continue;
+    g.fillStyle = colors[ch]; g.fillRect(x,y,1,1);
+  }
+  return c;
+}
+/* trees — outline+body+light greens matching the reference clumps */
+const TREE_COLORS = { "#":"#1a4d12", G:"#2e8f1f", L:"#52b53a", D:"#20701a", T:"#4a3520" };
+const TREE_VARIANTS = [
+bmp([ // pointy conifer
+"......##......",
+".....#LL#.....",
+"....#LLGG#....",
+"....#LGGG#....",
+"...#LGGGGD#...",
+"...#GGGGGD#...",
+"..#LGGDGGGD#..",
+"..#GGGGGGGD#..",
+".#LGGDGGGDGD#.",
+".#GGGGGGGGGD#.",
+"#GGDGGGDGGGGD#",
+"#DGGGGGGGGDDD#",
+".#DDGGGDGGDD#.",
+"..##DDDDDD##..",
+"....#TTTT#....",
+".....####.....",
+], TREE_COLORS),
+bmp([ // round bush
+".....####.....",
+"...##LLGG##...",
+"..#LLGGGGGD#..",
+".#LGGGDGGGGD#.",
+".#LGGGGGGDGD#.",
+"#LGGDGGGGGGGD#",
+"#GGGGGGDGGGGD#",
+"#GGDGGGGGGDDD#",
+".#GGGGDGGGDD#.",
+".#DGGGGGGDDD#.",
+"..#DDGGDDDD#..",
+"...##DDDD##...",
+".....####.....",
+], TREE_COLORS),
+bmp([ // small shrub
+"....####....",
+"..##LGGG##..",
+".#LGGDGGGD#.",
+"#LGGGGGGDGD#",
+"#GGDGGDGGGD#",
+".#GGGGGGDD#.",
+"..#DDGDDD#..",
+"...######...",
+], TREE_COLORS),
+];
+
+/* citizens — dark outline, skin head, tinted body (like reference) */
+const SKINS = ["#e8c295","#d9a978","#a97748"];
+const SHIRTS = ["#26325e","#5c5c28","#6b2430","#5e2d68","#54401f","#274f28","#7a4a1e","#3a3a3a"];
+const PEOPLE = [];
+for (const skin of SKINS) for (const shirt of SHIRTS) {
+  PEOPLE.push(bmp([
+    "..####..",
+    ".#hhhh#.",
+    ".#hhhh#.",
+    ".#hhhh#.",
+    "..####..",
+    ".#BBBB#.",
+    ".#BBBB#.",
+    ".#BBBB#.",
+    ".#BBBB#.",
+    "..#..#..",
+    "..#..#..",
+  ], { "#":"#2e2e2e", h:skin, B:shirt }));
+}
+
+/* vehicles — white/gray bodies, blue glass, per direction */
+const CAR_BODIES = ["#f2f2f2","#cfcfcf","#b9c7d4","#e0d6c0"];
+function carSprites(body) {
+  const cols = { "#":"#3a3a3a", B:body, W:"#2d6f9e", w:"#4a90c2" };
+  const east = bmp([
+    "..#########..",
+    ".#BBWWBBWWB#.",
+    "#BBBWWBBWWBB#",
+    "#BBBBBBBBBBB#",
+    ".#B#BBBBB#B#.",
+    "..###...###..",
+  ], cols);
+  const south = bmp([
+    "..####..",
+    ".#BBBB#.",
+    "#BwwwwB#",
+    "#BwwwwB#",
+    "#BBBBBB#",
+    "#BBBBBB#",
+    "#BwwwwB#",
+    ".#BBBB#.",
+    "..####..",
+  ], cols);
+  // flipped variants
+  const flip = (src, fx, fy) => {
+    const c = document.createElement("canvas"); c.width=src.width; c.height=src.height;
+    const g = c.getContext("2d");
+    g.translate(fx?src.width:0, fy?src.height:0); g.scale(fx?-1:1, fy?-1:1);
+    g.drawImage(src,0,0); return c;
+  };
+  return { E:east, W:flip(east,true,false), S:south, N:flip(south,false,true) };
+}
+const CARS = CAR_BODIES.map(carSprites);
+
+/* factory — procedural 48x48 in the building-sprite style (day/night) */
+function factorySprite(night, lit) {
+  const c = document.createElement("canvas"); c.width=48; c.height=48;
+  const g = c.getContext("2d");
+  const wall  = night ? "#3b3b3f" : "#c9c9c9";
+  const wall2 = night ? "#333338" : "#b5b5b5";
+  const line  = night ? "#232326" : "#4a4a4a";
+  const win   = lit ? "#e8d879" : (night ? "#2a2a30" : "#5a5a5a");
+  g.fillStyle=line; g.fillRect(4,14,42,32);
+  g.fillStyle=wall; g.fillRect(6,16,38,28);
+  g.fillStyle=wall2; g.fillRect(6,16,38,6);          // roof band
+  g.fillStyle=line; g.fillRect(8,10,8,8);            // chimney
+  g.fillStyle=wall2; g.fillRect(10,12,4,6);
+  g.fillStyle=line;                                   // sawtooth roof
+  for (let i=0;i<4;i++){ g.beginPath(); g.moveTo(8+i*9,16); g.lineTo(13+i*9,9); g.lineTo(13+i*9,16); g.fill(); }
+  for (let r=0;r<2;r++) for (let i=0;i<5;i++) {       // windows
+    g.fillStyle=line; g.fillRect(9+i*7,25+r*8,6,5);
+    g.fillStyle=win;  g.fillRect(10+i*7,26+r*8,4,3);
+  }
+  g.fillStyle=line; g.fillRect(22,37,7,7);            // door
+  return c;
+}
+const FACTORY = { day:factorySprite(false,false), nightOn:factorySprite(true,true), nightOff:factorySprite(true,false) };
+
+/* fallback building sprite if a PNG failed to load */
+function fallbackBuilding(night, lit) {
+  const c=document.createElement("canvas"); c.width=48; c.height=48; const g=c.getContext("2d");
+  g.fillStyle = night?"#232326":"#4a4a4a"; g.fillRect(4,4,40,42);
+  g.fillStyle = night?"#3b3b3f":"#cfcfcf"; g.fillRect(6,6,36,38);
+  g.fillStyle = lit?"#e8d879":(night?"#2a2a30":"#5a5a5a");
+  for(let r=0;r<4;r++)for(let i=0;i<4;i++) g.fillRect(9+i*8,10+r*8,5,5);
+  return c;
+}
+const FALLBACKS = { day:fallbackBuilding(false,false), nightOn:fallbackBuilding(true,true), nightOff:fallbackBuilding(true,false) };
+
+/* ---------------- world state ---------------- */
+let MAP = settings.size;
+let tiles, treeAt;                 // Uint8Array tile ids ; tree variant index+1
+let buildings = [];                // {type,tx,ty,lit}
+let buildingIdx;                   // Int16Array -> buildings index (or -1)
+let roadTiles = [];                // [{x,y}] for vehicle spawning
+let plazaSpots = [], parkSpots = []; // POI tile lists
+let agents = [], vehicles = [];
+let cam = { x:0, y:0, z:2 };
+let clock = 8 * 3600;              // seconds of game day, start 08:00
+let running = false, paused = false, speed = 1;
+let budget = 10000;
+let grain = 200;
+let stats = { pop:0, happy:70, safety:80, pollution:0 };
+let lightsRandomizedForDay = -1;
+
+const idx = (x,y) => y*MAP + x;
+const inMap = (x,y) => x>=0 && y>=0 && x<MAP && y<MAP;
+
+/* ---------------- procedural city generation ---------------- */
+let rngSeed = 1;
+function rnd() { rngSeed = (rngSeed*1103515245 + 12345) & 0x7fffffff; return rngSeed/0x7fffffff; }
+function ri(a,b) { return a + Math.floor(rnd()*(b-a+1)); }
+
+function generateCity(seed) {
+  rngSeed = seed;
+  MAP = settings.size;
+  tiles = new Uint8Array(MAP*MAP);
+  treeAt = new Uint8Array(MAP*MAP);
+  buildingIdx = new Int16Array(MAP*MAP).fill(-1);
+  buildings = []; roadTiles = []; plazaSpots = []; parkSpots = [];
+  agents = []; vehicles = [];
+
+  /* --- road lattice with irregular spacing --- */
+  const xs=[2], ys=[2];
+  while (xs[xs.length-1] < MAP-10) xs.push(xs[xs.length-1] + ri(9,15));
+  while (ys[ys.length-1] < MAP-10) ys.push(ys[ys.length-1] + ri(9,15));
+  const lastX = xs[xs.length-1], lastY = ys[ys.length-1];
+  for (const x of xs) for (let y=2;y<=lastY;y++) tiles[idx(x,y)]=ROAD;
+  for (const y of ys) for (let x=2;x<=lastX;x++) tiles[idx(x,y)]=ROAD;
+
+  /* carve out ~25% of interior segments for an organic, non-grid feel */
+  const segs = [];
+  for (let i=1;i<xs.length-1;i++) for (let j=0;j<ys.length-1;j++)
+    segs.push({v:1, x:xs[i], y0:ys[j]+1, y1:ys[j+1]-1});
+  for (let j=1;j<ys.length-1;j++) for (let i=0;i<xs.length-1;i++)
+    segs.push({v:0, y:ys[j], x0:xs[i]+1, x1:xs[i+1]-1});
+  const roadConnected = () => {
+    const seen = new Uint8Array(MAP*MAP); let start=-1, total=0;
+    for (let i=0;i<tiles.length;i++) if (tiles[i]===ROAD) { total++; if(start<0) start=i; }
+    if (start<0) return true;
+    const q=[start]; seen[start]=1; let cnt=0;
+    while(q.length){ const c=q.pop(); cnt++;
+      const cx=c%MAP, cy=(c/MAP)|0;
+      for (const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+        const nx=cx+dx, ny=cy+dy;
+        if (inMap(nx,ny)) { const n=idx(nx,ny);
+          if (tiles[n]===ROAD && !seen[n]) { seen[n]=1; q.push(n); } } } }
+    return cnt===total;
+  };
+  for (const s of segs) {
+    if (rnd() > 0.25) continue;
+    const cells=[];
+    if (s.v) { for (let y=s.y0;y<=s.y1;y++) cells.push(idx(s.x,y)); }
+    else     { for (let x=s.x0;x<=s.x1;x++) cells.push(idx(x,s.y)); }
+    for (const c of cells) tiles[c]=GRASS;
+    if (!roadConnected()) for (const c of cells) tiles[c]=ROAD;
+  }
+
+  /* --- blocks: flood-fill non-road regions, assign districts --- */
+  const region = new Int16Array(MAP*MAP).fill(-1);
+  const regions = [];
+  for (let y=0;y<MAP;y++) for (let x=0;x<MAP;x++) {
+    const i0 = idx(x,y);
+    if (tiles[i0]===ROAD || region[i0]>=0) continue;
+    const id = regions.length, cells=[]; const q=[i0]; region[i0]=id;
+    while(q.length){ const c=q.pop(); cells.push(c);
+      const cx=c%MAP, cy=(c/MAP)|0;
+      for (const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+        const nx=cx+dx, ny=cy+dy;
+        if (inMap(nx,ny)) { const n=idx(nx,ny);
+          if (tiles[n]!==ROAD && region[n]<0) { region[n]=id; q.push(n); } } } }
+    let sx=0, sy=0;
+    for (const c of cells) { sx += c%MAP; sy += (c/MAP)|0; }
+    regions.push({ cells, cx:sx/cells.length, cy:sy/cells.length, kind:"res" });
+  }
+  const cx0 = MAP/2, cy0 = MAP/2;
+  for (const r of regions) {
+    const d = Math.hypot(r.cx-cx0, r.cy-cy0) / (MAP/2);
+    const roll = rnd();
+    if (r.cells.length < 30) r.kind = "green";
+    else if (d < 0.45) r.kind = roll<0.72 ? "downtown" : "park";
+    else if (d > 0.82) r.kind = roll<0.5 ? "industrial" : "res";
+    else r.kind = roll<0.62 ? "res" : (roll<0.82 ? "downtown" : "park");
+  }
+
+  /* --- sidewalks: pale ring beside every road; white block interiors --- */
+  for (let y=0;y<MAP;y++) for (let x=0;x<MAP;x++) {
+    if (tiles[idx(x,y)]!==GRASS) continue;
+    let nearRoad=false;
+    for (const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]])
+      if (inMap(x+dx,y+dy) && tiles[idx(x+dx,y+dy)]===ROAD) nearRoad=true;
+    if (nearRoad) tiles[idx(x,y)]=SIDEWALK;
+  }
+
+  /* --- content per district --- */
+  const free3 = (tx,ty) => {
+    for (let y=ty;y<ty+3;y++) for (let x=tx;x<tx+3;x++) {
+      if (!inMap(x,y)) return false;
+      const t = tiles[idx(x,y)];
+      if (t!==GRASS && t!==SIDEWALK && t!==PARKF) return false;
+    }
+    return true;
+  };
+  const nearRoad3 = (tx,ty) => {
+    for (let y=ty-4;y<ty+7;y++) for (let x=tx-4;x<tx+7;x++)
+      if (inMap(x,y) && tiles[idx(x,y)]===ROAD) return true;
+    return false;
+  };
+  const put = (type,tx,ty) => {
+    const b = { type, tx, ty, lit: rnd()<0.7 };
+    const bi = buildings.length; buildings.push(b);
+    for (let y=ty;y<ty+3;y++) for (let x=tx;x<tx+3;x++) {
+      tiles[idx(x,y)]=BLDG; buildingIdx[idx(x,y)]=bi;
+    }
+    return b;
+  };
+  const treeCluster = (sx,sy,n) => {
+    let x=sx, y=sy;
+    for (let i=0;i<n;i++) {
+      if (inMap(x,y)) { const t=tiles[idx(x,y)];
+        if ((t===GRASS||t===PARKF||t===SIDEWALK) && !treeAt[idx(x,y)]) {
+          tiles[idx(x,y)]=TREE; treeAt[idx(x,y)]=1+ri(0,TREE_VARIANTS.length-1);
+        } }
+      x += ri(-1,1); y += ri(-1,1);
+    }
+  };
+
+  for (const r of regions) {
+    const mix = {
+      downtown:  [["apartment",.52],["office",.36]],
+      res:       [["house",.72],["office",.08]],
+      industrial:[["factory",.32],["office",.25],["house",.12]],
+      park:      [], green: []
+    }[r.kind];
+    if (r.kind==="park" || r.kind==="green") {
+      /* plaza patch + heavy organic tree cover */
+      if (r.cells.length > 40 && rnd()<0.8) {
+        const px = Math.round(r.cx), py = Math.round(r.cy);
+        for (let y=py-2;y<=py+2;y++) for (let x=px-3;x<=px+3;x++)
+          if (inMap(x,y) && (tiles[idx(x,y)]===GRASS||tiles[idx(x,y)]===SIDEWALK)) {
+            tiles[idx(x,y)]=PLAZA; }
+        plazaSpots.push({x:px,y:py});
+      }
+      const clusters = Math.max(2, (r.cells.length/26)|0);
+      for (let i=0;i<clusters;i++) {
+        const c = r.cells[ri(0,r.cells.length-1)];
+        treeCluster(c%MAP, (c/MAP)|0, ri(5,14));
+      }
+      parkSpots.push({x:Math.round(r.cx), y:Math.round(r.cy)});
+      continue;
+    }
+    /* buildings on a jittered grid inside the block */
+    let minX=MAP,minY=MAP,maxX=0,maxY=0;
+    for (const c of r.cells){ const x=c%MAP,y=(c/MAP)|0;
+      if(x<minX)minX=x; if(x>maxX)maxX=x; if(y<minY)minY=y; if(y>maxY)maxY=y; }
+    for (let ty=minY+1; ty<=maxY-3; ty+=4) for (let tx=minX+1; tx<=maxX-3; tx+=4) {
+      const jx=tx+ri(0,1), jy=ty+ri(0,1);
+      if (!free3(jx,jy) || !nearRoad3(jx,jy)) continue;
+      if (region[idx(jx+1,jy+1)]!==regions.indexOf(r)) continue;
+      const roll = rnd(); let acc=0, chosen=null;
+      for (const [t,p] of mix){ acc+=p; if (roll<acc){ chosen=t; break; } }
+      if (chosen) put(chosen,jx,jy);
+    }
+    /* scatter small tree clumps in residential blocks */
+    if (r.kind==="res") {
+      const clumps = Math.max(1,(r.cells.length/60)|0);
+      for (let i=0;i<clumps;i++){ const c=r.cells[ri(0,r.cells.length-1)];
+        treeCluster(c%MAP,(c/MAP)|0, ri(3,7)); }
+    }
+  }
+
+  for (let i=0;i<tiles.length;i++) if (tiles[i]===ROAD) roadTiles.push({x:i%MAP, y:(i/MAP)|0});
+
+  /* --- citizens (R0: existence) --- */
+  const homes = buildings.map((b,i)=>i).filter(i=>["house","apartment"].includes(buildings[i].type));
+  const jobs  = buildings.map((b,i)=>i).filter(i=>["office","factory"].includes(buildings[i].type));
+  const maxAgents = settings.agents;
+  let ai=0;
+  outer: for (let round=0; round<10; round++) {
+    for (const hi of homes) {
+      const cap = buildings[hi].type==="apartment" ? 2 : 1;
+      for (let k=0;k<cap;k++) {
+        if (ai>=maxAgents) break outer;
+        spawnAgent(hi, jobs.length && rnd()<0.7 ? jobs[ri(0,jobs.length-1)] : -1);
+        ai++;
+      }
+    }
+    if (!homes.length) break;
+  }
+
+  /* --- vehicles --- */
+  const nCars = Math.min(40, Math.max(10, (agents.length/8)|0));
+  for (let i=0;i<nCars && roadTiles.length;i++) {
+    const rt = roadTiles[ri(0,roadTiles.length-1)];
+    vehicles.push({ tx:rt.x, ty:rt.y, dir:ri(0,3), prog:rnd(),
+      speed: 30+rnd()*25, kind:ri(0,CARS.length-1) });
+  }
+
+  chunkCache.clear();
+  budget = 10000; grain = 200; clock = 8*3600; lightsRandomizedForDay = -1;
+  centerCamera();
+}
+
+function doorOf(b) {   // walkable tile just south of a building
+  for (const [dx,dy] of [[1,3],[1,-1],[3,1],[-1,1],[0,3],[2,3]]) {
+    const x=b.tx+dx, y=b.ty+dy;
+    if (inMap(x,y) && walkCost(x,y)<Infinity) return {x,y};
+  }
+  return {x:b.tx, y:b.ty+3};
+}
+
+function spawnAgent(homeIdx, jobIdx) {
+  const d = doorOf(buildings[homeIdx]);
+  agents.push({
+    x:(d.x+0.5)*T, y:(d.y+0.5)*T,
+    home:homeIdx, job:jobIdx,
+    sprite: ri(0, PEOPLE.length-1),
+    speed: 16 + rnd()*10,
+    path:null, pi:0, inside:false,
+    state:"R6 WANDER", dwellUntil:0, bob:rnd()*7,
+  });
+}
+
+/* ---------------- pathfinding (A*, 4-dir) ---------------- */
+function walkCost(x,y) {
+  const t = tiles[idx(x,y)];
+  if (t===BLDG || t===TREE) return Infinity;
+  if (t===ROAD) return 9;          // R7 ROADCRAFT: cross fast, don't stroll
+  if (t===GRASS) return 1.4;
+  return 1;                        // sidewalk / plaza / park floor
+}
+const pathQueue = [];
+function requestPath(agent, tx, ty) {
+  agent.pendingTarget = {x:tx, y:ty};
+  if (!pathQueue.includes(agent)) pathQueue.push(agent);
+}
+function astar(sx,sy,tx,ty) {
+  if (!inMap(tx,ty) || walkCost(tx,ty)===Infinity) return null;
+  const N = MAP*MAP;
+  const g = new Float32Array(N).fill(Infinity);
+  const from = new Int32Array(N).fill(-1);
+  const closed = new Uint8Array(N);
+  const open = [[Math.abs(tx-sx)+Math.abs(ty-sy), idx(sx,sy)]];
+  g[idx(sx,sy)] = 0;
+  let iter = 0;
+  while (open.length && iter++ < 22000) {
+    let bi=0; for (let i=1;i<open.length;i++) if (open[i][0]<open[bi][0]) bi=i;
+    const [,cur] = open.splice(bi,1)[0];
+    if (closed[cur]) continue; closed[cur]=1;
+    if (cur === idx(tx,ty)) {
+      const path=[]; let c=cur;
+      while (c>=0) { path.push({x:(c%MAP+0.5)*T, y:(((c/MAP)|0)+0.5)*T}); c=from[c]; }
+      return path.reverse();
+    }
+    const cx=cur%MAP, cy=(cur/MAP)|0;
+    for (const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+      const nx=cx+dx, ny=cy+dy;
+      if (!inMap(nx,ny)) continue;
+      const w = walkCost(nx,ny);
+      if (w===Infinity) continue;
+      const n=idx(nx,ny), ng=g[cur]+w;
+      if (ng < g[n]) { g[n]=ng; from[n]=cur;
+        open.push([ng + Math.abs(tx-nx)+Math.abs(ty-ny), n]); }
+    }
+  }
+  return null;
+}
+
+/* ---------------- agent behaviour (Omni R0–R9) ---------------- */
+function hourNow() { return clock/3600; }
+function agentThink(a, now) {
+  const h = hourNow();
+  const night = h>=22 || h<6;
+  const workTime = h>=8 && h<16;
+  const homeB = buildings[a.home], jobB = a.job>=0 ? buildings[a.job] : null;
+
+  if (night) {                                        // R1 REST
+    if (!a.inside || a.stateTargetB!==a.home) goToBuilding(a, a.home, "R1 REST");
+    return;
+  }
+  if (stats.pollution > 70 && rnd()<0.5) {            // R9 SHELTER
+    goToBuilding(a, a.home, "R9 SHELTER"); return;
+  }
+  if (grain <= 0 && rnd()<0.4) {                      // R3 NOURISH
+    goToBuilding(a, a.home, "R3 NOURISH"); return;
+  }
+  if (workTime && jobB) {                             // R2 WORK
+    if (!a.inside || a.stateTargetB!==a.job) goToBuilding(a, a.job, "R2 WORK");
+    return;
+  }
+  /* leisure: R4 social / R5 recreate / R6 wander, biased by R8 */
+  const joyBias = stats.happy < 45 ? 0.35 : 0;        // R8 SEEK-JOY
+  const roll = rnd();
+  if (roll < 0.3 && plazaSpots.length) {              // R4 SOCIAL
+    const p = plazaSpots[ri(0,plazaSpots.length-1)];
+    goToTile(a, p.x+ri(-2,2), p.y+ri(-1,1), "R4 SOCIAL");
+  } else if (roll < 0.55+joyBias && parkSpots.length) { // R5 RECREATE
+    const p = parkSpots[ri(0,parkSpots.length-1)];
+    goToTile(a, p.x+ri(-3,3), p.y+ri(-3,3), "R5 RECREATE");
+  } else {                                            // R6 WANDER
+    const tx = ri(2,MAP-3), ty = ri(2,MAP-3);
+    goToTile(a, tx, ty, "R6 WANDER");
+  }
+  a.dwellUntil = now + (600 + rnd()*2400);            // game seconds
+}
+function goToBuilding(a, bIdx, state) {
+  const d = doorOf(buildings[bIdx]);
+  a.state = state; a.stateTargetB = bIdx; a.enterOnArrive = true;
+  a.inside = false;
+  requestPath(a, d.x, d.y);
+}
+function goToTile(a, tx, ty, state) {
+  tx = Math.max(1, Math.min(MAP-2, tx)); ty = Math.max(1, Math.min(MAP-2, ty));
+  if (walkCost(tx,ty)===Infinity) {   // nudge to a walkable neighbour
+    let found=false;
+    for (let r=1;r<4 && !found;r++)
+      for (let dy=-r;dy<=r && !found;dy++) for (let dx=-r;dx<=r && !found;dx++)
+        if (inMap(tx+dx,ty+dy) && walkCost(tx+dx,ty+dy)<Infinity) { tx+=dx; ty+=dy; found=true; }
+    if (!found) return;
+  }
+  a.state = state; a.stateTargetB = -1; a.enterOnArrive = false;
+  a.inside = false;
+  requestPath(a, tx, ty);
+}
+function updateAgents(dt, now) {
+  /* stagger A* computations: a few per frame keeps 60fps at 400 agents */
+  let budgetPaths = 3;
+  while (budgetPaths-- > 0 && pathQueue.length) {
+    const a = pathQueue.shift();
+    const t = a.pendingTarget; a.pendingTarget = null;
+    const sx = Math.max(0,Math.min(MAP-1,(a.x/T)|0)), sy = Math.max(0,Math.min(MAP-1,(a.y/T)|0));
+    a.path = astar(sx,sy,t.x,t.y); a.pi = 0;
+    if (!a.path) a.dwellUntil = 0;  // retry with a new decision next tick
+  }
+  const hNow = hourNow(), isNight = hNow>=22 || hNow<6;
+  for (const a of agents) {
+    a.bob += dt*6;
+    /* R1 overrides en-route plans: when night falls, head home immediately */
+    if (isNight && !a.pendingTarget && a.stateTargetB!==a.home && a.state!=="R1 REST")
+      goToBuilding(a, a.home, "R1 REST");
+    if (a.path && a.pi < a.path.length) {
+      const wp = a.path[a.pi];
+      const dx = wp.x-a.x, dy = wp.y-a.y;
+      const d = Math.hypot(dx,dy);
+      const step = a.speed*dt;
+      if (d <= step) { a.x=wp.x; a.y=wp.y; a.pi++; }
+      else { a.x += dx/d*step; a.y += dy/d*step; }
+      if (a.pi >= a.path.length) {   // arrived
+        a.path = null;
+        if (a.enterOnArrive) a.inside = true;
+      }
+    } else if (!a.pendingTarget) {
+      const h = hourNow();
+      const mustRethink =
+        (h>=22||h<6) ? a.stateTargetB!==a.home :
+        (h>=8&&h<16&&a.job>=0) ? a.stateTargetB!==a.job :
+        now >= a.dwellUntil;
+      if (mustRethink) agentThink(a, now);
+    }
+  }
+}
+
+/* ---------------- vehicles ---------------- */
+const DIRS = [[1,0],[0,1],[-1,0],[0,-1]];             // E S W N
+const DIRNAMES = ["E","S","W","N"];
+function updateVehicles(dt) {
+  for (const v of vehicles) {
+    v.prog += (v.speed*dt)/T;
+    while (v.prog >= 1) {
+      v.prog -= 1;
+      const [dx,dy] = DIRS[v.dir];
+      const nx=v.tx+dx, ny=v.ty+dy;
+      const opts = [];
+      for (let d=0; d<4; d++) {
+        if ((d+2)%4 === v.dir) continue;             // no U-turns
+        const [ox,oy] = DIRS[d];
+        if (inMap(v.tx+ox, v.ty+oy) && tiles[idx(v.tx+ox,v.ty+oy)]===ROAD) opts.push(d);
+      }
+      if (inMap(nx,ny) && tiles[idx(nx,ny)]===ROAD && (opts.length<2 || rnd()<0.65)) {
+        v.tx=nx; v.ty=ny;                            // keep straight
+      } else if (opts.length) {
+        v.dir = opts[ri(0,opts.length-1)];
+        const [ox,oy]=DIRS[v.dir]; v.tx+=ox; v.ty+=oy;
+      } else { v.dir = (v.dir+2)%4; }                // dead end: turn around
+    }
+  }
+}
+
+/* ---------------- chunked static rendering ---------------- */
+const chunkCache = new Map();   // key "cx,cy,night" -> canvas
+function chunkKey(cx,cy,night){ return cx+","+cy+","+(night?1:0); }
+function getChunk(cx,cy,night) {
+  const key = chunkKey(cx,cy,night);
+  let c = chunkCache.get(key);
+  if (!c) { c = renderChunk(cx,cy,night); chunkCache.set(key,c); }
+  return c;
+}
+function invalidateChunksAt(tx,ty,w,h) {
+  for (let cy=Math.floor((ty-1)/CHUNK); cy<=Math.floor((ty+h)/CHUNK); cy++)
+    for (let cx=Math.floor((tx-1)/CHUNK); cx<=Math.floor((tx+w)/CHUNK); cx++) {
+      chunkCache.delete(chunkKey(cx,cy,false));
+      chunkCache.delete(chunkKey(cx,cy,true));
+    }
+}
+function buildingSprite(b, night) {
+  const map = { house:"House", apartment:"Apartment", office:"Job" };
+  if (b.type === "factory")
+    return night ? (b.lit?FACTORY.nightOn:FACTORY.nightOff) : FACTORY.day;
+  const base = map[b.type];
+  const name = base + (night?"Night":"Day") + "Light" + (night && b.lit ? "ON":"OFF");
+  return IMG[name] || (night ? (b.lit?FALLBACKS.nightOn:FALLBACKS.nightOff) : FALLBACKS.day);
+}
+function renderChunk(cx,cy,night) {
+  const c = document.createElement("canvas");
+  c.width = CHUNK*T; c.height = CHUNK*T;
+  const g = c.getContext("2d");
+  g.imageSmoothingEnabled = false;
+  const x0 = cx*CHUNK, y0 = cy*CHUNK;
+  g.fillStyle = PAL.ground; g.fillRect(0,0,c.width,c.height);
+
+  /* ground pass */
+  for (let y=0;y<CHUNK;y++) for (let x=0;x<CHUNK;x++) {
+    const tx=x0+x, ty=y0+y;
+    if (!inMap(tx,ty)) continue;
+    const t = tiles[idx(tx,ty)];
+    const px=x*T, py=y*T;
+    if (t===SIDEWALK) { g.fillStyle=PAL.block; g.fillRect(px,py,T,T); }
+    else if (t===PLAZA) { g.fillStyle=PAL.plaza; g.fillRect(px,py,T,T);
+      g.fillStyle="#d2d2d2"; g.fillRect(px,py,T,1); g.fillRect(px,py,1,T); }
+    else if (t===PARKF) { g.fillStyle=PAL.parkf; g.fillRect(px,py,T,T); }
+  }
+  /* road pass: sprite for straights, palette-matched fill for junctions */
+  for (let y=0;y<CHUNK;y++) for (let x=0;x<CHUNK;x++) {
+    const tx=x0+x, ty=y0+y;
+    if (!inMap(tx,ty) || tiles[idx(tx,ty)]!==ROAD) continue;
+    const px=x*T, py=y*T;
+    const con = d => inMap(tx+d[0],ty+d[1]) && tiles[idx(tx+d[0],ty+d[1])]===ROAD;
+    const E=con([1,0]), W=con([-1,0]), S=con([0,1]), N=con([0,-1]);
+    g.fillStyle = PAL.road;
+    if (E&&W&&!N&&!S && IMG.AsphaltLinear)      g.drawImage(IMG.AsphaltLinear,px,py);
+    else if (N&&S&&!E&&!W && IMG.AsphaltParralel) g.drawImage(IMG.AsphaltParralel,px,py);
+    else {
+      /* corner / junction: union of half-bands, same widths as the sprites */
+      if (E) g.fillRect(px+4, py+5, T-4, 7);
+      if (W) g.fillRect(px,   py+5, 12,  7);
+      if (S) g.fillRect(px+4, py+4, 7, T-4);
+      if (N) g.fillRect(px+4, py,   7, 12);
+      g.fillRect(px+4, py+4, 7, 8);
+      /* crosswalk stripes across junction arms next to plazas */
+      const plazaNear = [[1,0],[-1,0],[0,1],[0,-1]].some(d =>
+        inMap(tx+d[0],ty+d[1]) && tiles[idx(tx+d[0],ty+d[1])]===PLAZA);
+      if (plazaNear) { g.fillStyle=PAL.dash;
+        for (let i=0;i<3;i++) g.fillRect(px+5+i*3, py+6, 2, 4); }
+    }
+  }
+  /* trees + buildings, painter order top→bottom */
+  for (let y=-3;y<CHUNK;y++) for (let x=-3;x<CHUNK+3;x++) {
+    const tx=x0+x, ty=y0+y;
+    if (!inMap(tx,ty)) continue;
+    const i0 = idx(tx,ty);
+    if (tiles[i0]===TREE && treeAt[i0]) {
+      const spr = TREE_VARIANTS[treeAt[i0]-1];
+      const jx = ((tx*7+ty*13)%5)-2, jy = ((tx*11+ty*3)%5)-2;
+      const g2 = night ? 0.82 : 1;
+      if (night) g.globalAlpha = 0.9;
+      g.drawImage(spr, x*T + (T-spr.width)/2 + jx, y*T + T - spr.height + jy);
+      g.globalAlpha = 1;
+    }
+    if (tiles[i0]===BLDG) {
+      const bi = buildingIdx[i0];
+      if (bi>=0) { const b = buildings[bi];
+        if (b.tx===tx && b.ty===ty)
+          g.drawImage(buildingSprite(b,night), x*T, y*T, 48, 48);
+      }
+    }
+  }
+  if (night) { g.fillStyle="rgba(14,18,48,0.28)"; g.fillRect(0,0,c.width,c.height); }
+  return c;
+}
+
+/* ---------------- camera ---------------- */
+function centerCamera() {
+  const world = MAP*T;
+  cam.z = Math.max(1.2, Math.min(2.4, Math.min(canvas.width, canvas.height)/(world*0.45)));
+  cam.x = world/2 - canvas.width /(2*cam.z);
+  cam.y = world/2 - canvas.height/(2*cam.z);
+}
+function clampCam() {
+  const world = MAP*T, vw = canvas.width/cam.z, vh = canvas.height/cam.z;
+  const mx = 200/cam.z;
+  cam.x = Math.max(-mx, Math.min(world - vw + mx, cam.x));
+  cam.y = Math.max(-mx, Math.min(world - vh + mx, cam.y));
+}
+function screenToWorld(sx,sy) {
+  return { x: cam.x + sx*DPR/cam.z, y: cam.y + sy*DPR/cam.z };
+}
+
+/* ---------------- day / night ---------------- */
+function nightFactor() {
+  const h = hourNow();
+  if (h>=7 && h<17) return 0;
+  if (h>=19 || h<5) return 1;
+  if (h>=17) return (h-17)/2;         // dusk
+  return 1-(h-5)/2;                   // dawn
+}
+
+/* ---------------- economy & stats ---------------- */
+let lastEconHour = -1;
+function updateEconomy() {
+  const h = Math.floor(hourNow());
+  if (h === lastEconHour) return;
+  lastEconHour = h;
+  const nFactory = buildings.filter(b=>b.type==="factory").length;
+  const nPark    = parkSpots.length;
+  const nJobs    = buildings.filter(b=>b.type==="office").length*6 + nFactory*10;
+  const employed = agents.filter(a=>a.job>=0).length;
+  let trees=0; for (let i=0;i<tiles.length;i++) if (tiles[i]===TREE) trees++;
+
+  grain  = Math.max(0, grain + nFactory*2 - Math.ceil(agents.length*0.12));
+  budget += agents.length*1 + employed*2;
+
+  stats.pop = agents.length;
+  stats.pollution = Math.max(0, Math.min(100, nFactory*4*(96/MAP) - nPark*3 - trees*0.04));
+  const unemployment = agents.length ? 1 - employed/agents.length : 0;
+  stats.happy  = Math.max(0, Math.min(100, Math.round(
+    60 + nPark*2.5 - stats.pollution*0.5 + (grain>0 ? 8 : -20) - unemployment*15)));
+  stats.safety = Math.max(0, Math.min(100, Math.round(
+    82 - unemployment*30 - stats.pollution*0.25 + (nightFactor()>0.5 ? -6 : 0))));
+  renderHUD();
+}
+
+/* ---------------- building placement ---------------- */
+const TOOLS = [
+  { id:"pan",     label:"PAN",     cost:0 },
+  { id:"house",   label:"HOUSE",   cost:500 },
+  { id:"office",  label:"OFFICE",  cost:1200 },
+  { id:"factory", label:"FACTORY", cost:2000 },
+  { id:"park",    label:"PARK",    cost:800 },
+];
+let tool = "pan";
+let ghost = null;   // {tx,ty,ok}
+
+function canPlace(tx,ty) {
+  for (let y=ty;y<ty+3;y++) for (let x=tx;x<tx+3;x++) {
+    if (!inMap(x,y)) return false;
+    const t = tiles[idx(x,y)];
+    if (t===ROAD || t===BLDG || t===TREE || t===PLAZA) return false;
+  }
+  if (tool!=="park") {
+    let near=false;
+    for (let y=ty-4;y<ty+7 && !near;y++) for (let x=tx-4;x<tx+7;x++)
+      if (inMap(x,y) && tiles[idx(x,y)]===ROAD) { near=true; break; }
+    if (!near) return false;
+  }
+  return true;
+}
+function placeAt(tx,ty) {
+  const def = TOOLS.find(t=>t.id===tool);
+  if (!def || tool==="pan") return;
+  if (budget < def.cost) { toast("Not enough funds — need $"+def.cost); return; }
+  if (!canPlace(tx,ty)) { toast(tool==="park" ? "Blocked tile" : "Needs clear land near a road"); return; }
+  budget -= def.cost;
+  if (tool === "park") {
+    for (let y=ty;y<ty+3;y++) for (let x=tx;x<tx+3;x++) tiles[idx(x,y)]=PARKF;
+    let placed=0, guard=0;
+    while (placed<4 && guard++<30) {
+      const x=tx+ri(0,2), y=ty+ri(0,2);
+      if (tiles[idx(x,y)]===PARKF && placed<4 && (x!==tx+1||y!==ty+1)) {
+        tiles[idx(x,y)]=TREE; treeAt[idx(x,y)]=1+ri(0,TREE_VARIANTS.length-1); placed++;
+      }
+    }
+    parkSpots.push({x:tx+1,y:ty+1});
+    toast("Park planted  −$"+def.cost);
+  } else {
+    const b = { type:tool, tx, ty, lit:rnd()<0.7 };
+    const bi = buildings.length; buildings.push(b);
+    for (let y=ty;y<ty+3;y++) for (let x=tx;x<tx+3;x++) {
+      tiles[idx(x,y)]=BLDG; buildingIdx[idx(x,y)]=bi;
+    }
+    if (tool==="house") {
+      for (let k=0;k<2 && agents.length<settings.agents+80;k++) {
+        const jobs = buildings.map((bb,i)=>i).filter(i=>["office","factory"].includes(buildings[i].type));
+        spawnAgent(bi, jobs.length && rnd()<0.7 ? jobs[ri(0,jobs.length-1)] : -1);
+      }
+      toast("House built · +2 citizens  −$"+def.cost);
+    } else if (tool==="office" || tool==="factory") {
+      let hired=0;
+      for (const a of agents) if (a.job<0 && hired<(tool==="office"?6:10)) { a.job=bi; hired++; }
+      toast((tool==="office"?"Office":"Factory")+" built · "+hired+" hired  −$"+def.cost);
+    }
+  }
+  invalidateChunksAt(tx,ty,3,3);
+  lastEconHour = -1; updateEconomy();
+  renderToolbar();
+}
+
+/* ---------------- UI: HUD / toolbar / messages ---------------- */
+function cls(v, lo, hi) { return v>=hi ? "good" : v>=lo ? "warn" : "bad"; }
+function renderHUD() {
+  const h = Math.floor(hourNow()), m = Math.floor((clock%3600)/60);
+  const t2 = n => String(n).padStart(2,"0");
+  $("stats").innerHTML =
+    `<span>💰 <b>$${Math.floor(budget)}</b></span>` +
+    `<span>👥 <b>${stats.pop}</b></span>` +
+    `<span class="${cls(stats.happy,40,65)}">😊 <b>${stats.happy}%</b></span>` +
+    `<span class="${cls(stats.safety,40,65)}">🛡 <b>${stats.safety}%</b></span>` +
+    `<span class="${grain>0?"good":"bad"}">🌾 <b>${Math.floor(grain)}</b></span>` +
+    `<span class="${cls(60-stats.pollution,20,45)}">🏭 <b>${Math.round(stats.pollution)}</b></span>` +
+    `<span>🕐 <b>${t2(h)}:${t2(m)}</b></span>` +
+    `<span style="cursor:pointer" id="pauseBtn">${paused?"▶":"⏸"}</span>` +
+    `<span style="cursor:pointer" id="speedBtn">×${speed}</span>` +
+    `<span style="cursor:pointer" id="menuBtn">☰</span>`;
+  $("pauseBtn").onclick = () => { paused=!paused; renderHUD(); };
+  $("speedBtn").onclick = () => { speed = speed===1?3:1; renderHUD(); };
+  $("menuBtn").onclick = openMenu;
+}
+function renderToolbar() {
+  const bar = $("toolbarBar"); bar.innerHTML = "";
+  for (const t of TOOLS) {
+    const b = document.createElement("button");
+    b.className = "tbtn" + (tool===t.id ? " sel":"");
+    b.innerHTML = t.label + (t.cost ? `<small>$${t.cost}</small>` : "<small>drag</small>");
+    if (t.cost && budget < t.cost) b.disabled = true;
+    b.onclick = () => { tool = t.id; ghost=null; renderToolbar(); };
+    bar.appendChild(b);
+  }
+}
+let msgTimer = 0;
+function toast(text) {
+  const m = $("msg"); m.textContent = text; m.style.display = "block";
+  clearTimeout(msgTimer); msgTimer = setTimeout(()=>m.style.display="none", 2200);
+}
+
+/* agent inspector (tap a citizen) */
+let selectedAgent = null;
+function inspectAt(wx,wy) {
+  let best=null, bd=14;
+  for (const a of agents) {
+    if (a.inside) continue;
+    const d = Math.hypot(a.x-wx, a.y-wy);
+    if (d<bd) { bd=d; best=a; }
+  }
+  selectedAgent = best;
+  const el = $("inspect");
+  el.style.display = best ? "block" : "none";
+  return !!best;
+}
+function updateInspector() {
+  const el = $("inspect");
+  if (!selectedAgent || selectedAgent.inside) { el.style.display="none"; if(selectedAgent&&selectedAgent.inside) selectedAgent=null; return; }
+  const a = selectedAgent;
+  const sx = (a.x-cam.x)*cam.z/DPR, sy = (a.y-cam.y)*cam.z/DPR;
+  el.style.left = Math.min(innerWidth-160, Math.max(4, sx+12))+"px";
+  el.style.top  = Math.max(40, sy-52)+"px";
+  el.innerHTML = `<b>Citizen #${agents.indexOf(a)}</b><br>rule: <b>${a.state}</b><br>` +
+    (a.job>=0 ? "employed" : "unemployed");
+}
+
+/* ---------------- input: pointer (mouse+touch unified) ---------------- */
+const pointers = new Map();
+let pinchDist = 0, panStart = null, moved = false;
+canvas.addEventListener("pointerdown", e => {
+  try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+  pointers.set(e.pointerId, {x:e.clientX, y:e.clientY});
+  moved = false;
+  if (pointers.size === 1) panStart = {x:e.clientX, y:e.clientY, camX:cam.x, camY:cam.y};
+  if (pointers.size === 2) {
+    const [a,b] = [...pointers.values()];
+    pinchDist = Math.hypot(a.x-b.x, a.y-b.y);
+    panStart = null;
+  }
+});
+canvas.addEventListener("pointermove", e => {
+  if (!running) return;
+  const p = pointers.get(e.pointerId);
+  if (p) {
+    if (Math.hypot(e.clientX-(panStart?panStart.x:p.x), e.clientY-(panStart?panStart.y:p.y)) > 8) moved = true;
+    p.x = e.clientX; p.y = e.clientY;
+  }
+  if (pointers.size === 1 && panStart) {
+    cam.x = panStart.camX - (e.clientX-panStart.x)*DPR/cam.z;
+    cam.y = panStart.camY - (e.clientY-panStart.y)*DPR/cam.z;
+    clampCam();
+  } else if (pointers.size === 2) {
+    const [a,b] = [...pointers.values()];
+    const d = Math.hypot(a.x-b.x, a.y-b.y);
+    if (pinchDist > 0) {
+      const mid = {x:(a.x+b.x)/2, y:(a.y+b.y)/2};
+      zoomAt(mid.x, mid.y, d/pinchDist);
+    }
+    pinchDist = d;
+  }
+  /* build ghost follows hover / drag */
+  if (tool !== "pan") {
+    const w = screenToWorld(e.clientX, e.clientY);
+    const tx = Math.round(w.x/T)-1, ty = Math.round(w.y/T)-1;
+    ghost = { tx, ty, ok: canPlace(tx,ty) };
+  }
+});
+canvas.addEventListener("pointerup", e => {
+  const wasTap = !moved && pointers.size===1;
+  pointers.delete(e.pointerId);
+  if (pointers.size<2) pinchDist = 0;
+  if (pointers.size===0) panStart = null;
+  if (!running || !wasTap) return;
+  const w = screenToWorld(e.clientX, e.clientY);
+  if (tool === "pan") {
+    inspectAt(w.x, w.y);
+  } else {
+    const tx = Math.round(w.x/T)-1, ty = Math.round(w.y/T)-1;
+    placeAt(tx,ty);
+    ghost = null;
+  }
+});
+canvas.addEventListener("pointercancel", e => {
+  pointers.delete(e.pointerId); panStart=null; pinchDist=0;
+});
+function zoomAt(sx, sy, factor) {
+  const before = screenToWorld(sx,sy);
+  cam.z = Math.max(0.6, Math.min(4.5, cam.z*factor));
+  const after = screenToWorld(sx,sy);
+  cam.x += before.x-after.x; cam.y += before.y-after.y;
+  clampCam();
+}
+canvas.addEventListener("wheel", e => {
+  if (!running) return;
+  e.preventDefault();
+  zoomAt(e.clientX, e.clientY, e.deltaY<0 ? 1.12 : 0.89);
+}, { passive:false });
+
+const keys = new Set();
+addEventListener("keydown", e => {
+  keys.add(e.key.toLowerCase());
+  if (e.key==="Escape" && running) openMenu();
+});
+addEventListener("keyup", e => keys.delete(e.key.toLowerCase()));
+function updateKeys(dt) {
+  const s = 420*dt/cam.z*DPR;
+  if (keys.has("w")||keys.has("arrowup"))    cam.y -= s;
+  if (keys.has("s")||keys.has("arrowdown"))  cam.y += s;
+  if (keys.has("a")||keys.has("arrowleft"))  cam.x -= s;
+  if (keys.has("d")||keys.has("arrowright")) cam.x += s;
+  if (keys.size) clampCam();
+}
+
+/* ---------------- render ---------------- */
+function draw() {
+  const nf = nightFactor();
+  ctx.setTransform(1,0,0,1,0,0);
+  ctx.fillStyle = "#dcdcdc";
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.imageSmoothingEnabled = false;
+  ctx.setTransform(cam.z,0,0,cam.z, -cam.x*cam.z, -cam.y*cam.z);
+
+  /* static chunks: day base, night crossfaded on top */
+  const cx0 = Math.max(0, Math.floor(cam.x/(CHUNK*T)));
+  const cy0 = Math.max(0, Math.floor(cam.y/(CHUNK*T)));
+  const cx1 = Math.min(Math.ceil(MAP/CHUNK)-1, Math.floor((cam.x+canvas.width /cam.z)/(CHUNK*T)));
+  const cy1 = Math.min(Math.ceil(MAP/CHUNK)-1, Math.floor((cam.y+canvas.height/cam.z)/(CHUNK*T)));
+  for (let cy=cy0; cy<=cy1; cy++) for (let cx=cx0; cx<=cx1; cx++) {
+    if (nf < 1) ctx.drawImage(getChunk(cx,cy,false), cx*CHUNK*T, cy*CHUNK*T);
+    if (nf > 0) { ctx.globalAlpha = nf;
+      ctx.drawImage(getChunk(cx,cy,true), cx*CHUNK*T, cy*CHUNK*T);
+      ctx.globalAlpha = 1; }
+  }
+
+  /* ghost placement preview */
+  if (ghost && tool!=="pan") {
+    ctx.fillStyle = ghost.ok ? "rgba(80,200,80,0.35)" : "rgba(220,60,60,0.35)";
+    ctx.fillRect(ghost.tx*T, ghost.ty*T, 3*T, 3*T);
+    ctx.strokeStyle = ghost.ok ? "#3fae3f" : "#c04040";
+    ctx.lineWidth = 1/cam.z;
+    ctx.strokeRect(ghost.tx*T, ghost.ty*T, 3*T, 3*T);
+  }
+
+  /* agent paths (visible pathfinding) */
+  if ((settings.showPaths || selectedAgent) && cam.z > 0.9) {
+    ctx.lineWidth = 1.2/cam.z;
+    const list = settings.showPaths ? agents : [selectedAgent];
+    for (const a of list) {
+      if (!a || a.inside || !a.path || a.pi>=a.path.length) continue;
+      ctx.strokeStyle = a===selectedAgent ? "rgba(255,200,40,0.9)" : "rgba(60,120,255,0.28)";
+      ctx.beginPath(); ctx.moveTo(a.x, a.y);
+      for (let i=a.pi; i<a.path.length; i++) ctx.lineTo(a.path[i].x, a.path[i].y);
+      ctx.stroke();
+    }
+  }
+
+  /* vehicles */
+  for (const v of vehicles) {
+    const [dx,dy] = DIRS[v.dir];
+    const px = (v.tx+0.5+dx*v.prog)*T, py = (v.ty+0.5+dy*v.prog)*T;
+    /* right-hand lane offset: E→south side, W→north, S→west, N→east */
+    const ox = v.dir===1 ? -3 : v.dir===3 ? 3 : 0;
+    const oy = v.dir===0 ?  3 : v.dir===2 ? -3 : 0;
+    const spr = CARS[v.kind][DIRNAMES[v.dir]];
+    ctx.drawImage(spr, px - spr.width/2 + ox, py - spr.height/2 + oy);
+    if (nf > 0.4) {  // headlights at night
+      ctx.fillStyle = "rgba(255,240,170,0.7)";
+      ctx.fillRect(px-1+dx*7+ox, py-1+dy*7+oy, 2, 2);
+    }
+  }
+
+  /* citizens */
+  const vx0 = cam.x-20, vy0 = cam.y-24;
+  const vx1 = cam.x+canvas.width/cam.z+20, vy1 = cam.y+canvas.height/cam.z+24;
+  for (const a of agents) {
+    if (a.inside) continue;
+    if (a.x<vx0||a.x>vx1||a.y<vy0||a.y>vy1) continue;
+    const spr = PEOPLE[a.sprite];
+    const bob = a.path ? Math.sin(a.bob)*0.8 : 0;
+    ctx.drawImage(spr, a.x - spr.width/2, a.y - spr.height + 3 + bob);
+  }
+  if (selectedAgent && !selectedAgent.inside) {
+    ctx.strokeStyle = "#ffc828"; ctx.lineWidth = 1.5/cam.z;
+    ctx.beginPath(); ctx.arc(selectedAgent.x, selectedAgent.y-4, 9, 0, 7); ctx.stroke();
+  }
+
+  /* ambient night tint above everything in-world */
+  if (nf > 0) {
+    ctx.setTransform(1,0,0,1,0,0);
+    ctx.fillStyle = `rgba(10,14,42,${0.38*nf})`;
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+  }
+}
+
+/* ---------------- main loop ---------------- */
+let lastT = 0, fpsAcc = 0, fpsN = 0, fpsShown = 0;
+function frame(t) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, (t-lastT)/1000 || 0.016);
+  lastT = t;
+
+  if (running && !paused) {
+    const gdt = dt * speed * (86400/settings.dayLen);  // game-seconds per real-second
+    clock += gdt;
+    /* at dusk, re-randomize which windows are lit and refresh night chunks */
+    const h = hourNow() % 24;
+    const day = Math.floor(clock/86400);
+    if (h >= 17.5 && lightsRandomizedForDay !== day) {
+      lightsRandomizedForDay = day;
+      for (const b of buildings) b.lit = rnd()<0.7;
+      for (const key of [...chunkCache.keys()]) if (key.endsWith(",1")) chunkCache.delete(key);
+    }
+    if (clock >= 86400*7) clock -= 86400*7;
+    updateKeys(dt);
+    updateAgents(dt*speed, clock);
+    updateVehicles(dt*speed);
+    updateEconomy();
+    if ((frame.n = (frame.n||0)+1) % 20 === 0) renderHUD();
+  } else if (running) {
+    updateKeys(dt);
+  }
+  if (running) { draw(); updateInspector(); }
+
+  if (settings.showFps) {
+    fpsAcc += dt; fpsN++;
+    if (fpsAcc >= 0.5) { fpsShown = Math.round(fpsN/fpsAcc); fpsAcc=0; fpsN=0;
+      $("fps").textContent = fpsShown + " FPS"; }
+  }
+}
+
+/* ---------------- menu wiring ---------------- */
+function openMenu() {
+  running = false;
+  $("menu").style.display = "flex";
+  $("hud").style.display = "none";
+  $("toolbar").style.display = "none";
+  $("inspect").style.display = "none";
+  $("btnResume").style.display = buildings.length ? "block" : "none";
+}
+function startGame(fresh) {
+  if (fresh) generateCity((Math.random()*1e9)|0);
+  running = true; paused = false;
+  $("menu").style.display = "none";
+  $("hud").style.display = "flex";
+  $("toolbar").style.display = "flex";
+  $("fps").style.display = settings.showFps ? "block" : "none";
+  lastEconHour = -1; updateEconomy();
+  renderHUD(); renderToolbar();
+}
+$("btnNew").onclick = () => startGame(true);
+$("btnResume").onclick = () => startGame(false);
+$("btnSettings").onclick = () => {
+  $("menuButtons").style.display = "none";
+  $("settingsPanel").style.display = "flex";
+  $("setSize").value = settings.size;
+  $("setAgents").value = settings.agents;
+  $("setDay").value = settings.dayLen;
+  $("setPaths").checked = settings.showPaths;
+  $("setFps").checked = settings.showFps;
+};
+$("btnBack").onclick = () => {
+  settings.size    = +$("setSize").value;
+  settings.agents  = +$("setAgents").value;
+  settings.dayLen  = +$("setDay").value;
+  settings.showPaths = $("setPaths").checked;
+  settings.showFps   = $("setFps").checked;
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  $("settingsPanel").style.display = "none";
+  $("menuButtons").style.display = "block";
+};
+$("btnQuit").onclick = () => {
+  window.close();
+  setTimeout(()=>toastMenu("Close this browser tab to quit."), 60);
+};
+function toastMenu(text){ const m=$("msg"); m.textContent=text; m.style.display="block";
+  clearTimeout(msgTimer); msgTimer=setTimeout(()=>m.style.display="none",2500); }
+
+/* ---------------- boot ---------------- */
+loadAssets().then(() => {
+  generateCity(1337);      // pre-generate so the menu sits over a live city
+  running = false;
+  draw();                  // static city backdrop behind the menu
+  requestAnimationFrame(frame);
+});
+</script>
+</body>
+</html>
